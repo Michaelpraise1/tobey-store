@@ -20,7 +20,10 @@ import {
 } from '@stripe/react-stripe-js';
 
 // ── Stripe setup ──────────────────────────────────────────────────────────────
-const stripePromise = loadStripe(process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY!);
+const stripePublishableKey = process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY;
+const stripePromise = stripePublishableKey?.startsWith('pk_')
+  ? loadStripe(stripePublishableKey)
+  : null;
 
 const CARD_ELEMENT_OPTIONS = {
   style: {

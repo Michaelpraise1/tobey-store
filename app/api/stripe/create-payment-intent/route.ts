@@ -1,9 +1,17 @@
 import { NextResponse } from 'next/server';
 import Stripe from 'stripe';
 
-const stripe = new Stripe(process.env.STRIPE_SECRET_KEY!, {
-  apiVersion: '2026-04-22.dahlia',
-});
+function getStripeClient() {
+  const secretKey = process.env.STRIPE_SECRET_KEY;
+
+  if (!secretKey || !secretKey.startsWith('sk_')) {
+    throw new Error('Stripe secret key is not configured. Add sk_test_... or sk_live_... to STRIPE_SECRET_KEY.');
+  }
+
+  return new Stripe(secretKey, {
+    apiVersion: '2026-04-22.dahlia',
+  });
+}
 
 interface CartItemPayload {
   product: {
@@ -37,6 +45,8 @@ export async function POST(request: Request) {
         { status: 400 }
       );
     }
+
+    const stripe = getStripeClient();
 
     const paymentIntent = await stripe.paymentIntents.create({
       amount: amountInCents,
