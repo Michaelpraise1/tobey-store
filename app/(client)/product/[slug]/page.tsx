@@ -11,7 +11,7 @@ interface Props {
   params: Promise<{ slug: string }>;
 }
 
-const baseUrl = process.env.NEXT_PUBLIC_BASE_URL || "https://tobey-studios.vercel.app";
+const baseUrl = process.env.NEXT_PUBLIC_BASE_URL || "https://www.originaltobeystudios.com";
 
 async function getProduct(slug: string): Promise<Product | null> {
   const query = `*[_type == "product" && slug.current == $slug][0]`;

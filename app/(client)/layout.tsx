@@ -6,11 +6,8 @@ import { Toaster } from "react-hot-toast";
 
 export const metadata: Metadata = {
   metadataBase: new URL(
-    process.env.NEXT_PUBLIC_BASE_URL || "https://tobey-studios.vercel.app",
+    process.env.NEXT_PUBLIC_BASE_URL || "https://www.originaltobeystudios.com",
   ),
-  verification: {
-    google: "8SUqQKZJJZizK6Euh4J1rT9r3m_OByjc5HsHXT_ZME8",
-  },
   title: {
     template: "%s - Original Tobey Studios Store",
     default: "Original Tobey Studios",
@@ -33,7 +30,7 @@ export const metadata: Metadata = {
     },
     description:
       "Unleash your fighting spirit with exclusive Mortal Fang Kombat gear. Premium merchandise for true warriors.",
-    url: "https://tobey-studios.vercel.app",
+    url: "https://www.originaltobeystudios.com",
     siteName: "Original Tobey Studios",
     locale: "en_US",
     type: "website",

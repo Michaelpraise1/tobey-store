@@ -6,7 +6,7 @@ import TeamUpSection from '@/components/TeamUpSection';
 
 import React from 'react'
 
-const baseUrl = process.env.NEXT_PUBLIC_BASE_URL || "https://tobey-studios.vercel.app";
+const baseUrl = process.env.NEXT_PUBLIC_BASE_URL || "https://www.originaltobeystudios.com";
 
 const Home = () => {
   const websiteJsonLd = {

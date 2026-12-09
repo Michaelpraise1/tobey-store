@@ -2,7 +2,7 @@ import { MetadataRoute } from "next";
 import { client } from "@/sanity/lib/client";
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
-  const baseUrl = process.env.NEXT_PUBLIC_BASE_URL || "https://originaltobeystudios.com";
+  const baseUrl = process.env.NEXT_PUBLIC_BASE_URL || "https://www.originaltobeystudios.com";
 
   // Static pages
   const staticRoutes: MetadataRoute.Sitemap = [
