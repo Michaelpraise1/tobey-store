@@ -270,9 +270,15 @@ function CheckoutForm({ formData, handleInputChange, validateFormData, onSuccess
                   <span>Your card details are encrypted and never stored on our servers.</span>
                 </div>
 
-                <div className="bg-white border border-gray-300 rounded-md px-4 py-3 focus-within:ring-1 focus-within:ring-black focus-within:border-black transition-all">
-                  <CardElement options={CARD_ELEMENT_OPTIONS} onChange={() => setCardError(null)} />
-                </div>
+                {stripePublishableKey?.startsWith('pk_') ? (
+                  <div className="bg-white border border-gray-300 rounded-md px-4 py-3 focus-within:ring-1 focus-within:ring-black focus-within:border-black transition-all">
+                    <CardElement options={CARD_ELEMENT_OPTIONS} onChange={() => setCardError(null)} />
+                  </div>
+                ) : (
+                  <p role="alert" className="rounded-md border border-red-300 bg-red-50 p-3 text-sm text-red-800">
+                    Card payments are temporarily unavailable because the Stripe publishable key is missing or invalid. Configure a valid Stripe key in the deployment environment and redeploy.
+                  </p>
+                )}
 
                 {cardError && (
                   <p className="text-sm text-red-500 flex items-center gap-1">
@@ -280,9 +286,11 @@ function CheckoutForm({ formData, handleInputChange, validateFormData, onSuccess
                   </p>
                 )}
 
-                <p className="text-xs text-gray-400">
-                  Test card: <span className="font-mono text-gray-600">4242 4242 4242 4242</span> · Any future date · Any 3-digit CVC
-                </p>
+                {stripePublishableKey?.startsWith('pk_test_') && (
+                  <p className="text-xs text-gray-400">
+                    Test card: <span className="font-mono text-gray-600">4242 4242 4242 4242</span> · Any future date · Any 3-digit CVC
+                  </p>
+                )}
               </div>
             )}
 
