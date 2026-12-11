@@ -4,8 +4,8 @@ import Stripe from 'stripe';
 function getStripeClient() {
   const secretKey = process.env.STRIPE_SECRET_KEY;
 
-  if (!secretKey || !secretKey.startsWith('sk_')) {
-    throw new Error('Stripe secret key is not configured. Add sk_test_... or sk_live_... to STRIPE_SECRET_KEY.');
+  if (!secretKey || (!secretKey.startsWith('sk_') && !secretKey.startsWith('rk_'))) {
+    throw new Error('Stripe secret key is not configured. Add sk_live_..., sk_test_..., rk_live_..., or rk_test_... to STRIPE_SECRET_KEY.');
   }
 
   return new Stripe(secretKey, {
