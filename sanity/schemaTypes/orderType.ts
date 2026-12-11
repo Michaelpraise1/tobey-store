@@ -166,6 +166,24 @@ export const orderType = defineType({
       readOnly: true,
       description: 'Direct link to carrier tracking page.',
     }),
+    defineField({
+      name: 'stripePaymentIntentId',
+      title: 'Stripe PaymentIntent ID',
+      type: 'string',
+      readOnly: true,
+    }),
+    defineField({
+      name: 'stripeEventId',
+      title: 'Processed Stripe Event ID',
+      type: 'string',
+      readOnly: true,
+    }),
+    defineField({
+      name: 'paidAt',
+      title: 'Paid At',
+      type: 'datetime',
+      readOnly: true,
+    }),
   ],
   preview: {
     select: {

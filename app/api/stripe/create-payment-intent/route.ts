@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import Stripe from 'stripe';
+import { backendClient } from '@/sanity/lib/backendClient';
 
 function getStripeClient() {
   const secretKey = process.env.STRIPE_SECRET_KEY;
@@ -46,6 +47,28 @@ export async function POST(request: Request) {
       );
     }
 
+    const orderNumber = `ORD-${Date.now()}-${Math.random().toString(36).substring(2, 7).toUpperCase()}`;
+
+    // Create a pending Sanity order
+    const sanityOrder = await backendClient.create({
+      _type: 'order',
+      orderNumber,
+      customerName: 'Pending Checkout',
+      customerEmail: 'pending@checkout.local',
+      clerkUserId: 'guest',
+      amount: totalAmount,
+      currency: 'USD',
+      status: 'pending',
+      fulfillmentStatus: 'pending_fulfillment',
+      products: items.map((item) => ({
+        product: {
+          _type: 'reference',
+          _ref: item.product._id,
+        },
+        quantity: item.quantity,
+      })),
+    });
+
     const stripe = getStripeClient();
 
     const paymentIntent = await stripe.paymentIntents.create({
@@ -55,14 +78,18 @@ export async function POST(request: Request) {
       metadata: {
         product_count: items.length.toString(),
         product_ids: items.map((i) => i.product._id).join(','),
+        sanityOrderDocId: sanityOrder._id, // Attach Sanity order ID to Stripe metadata
       },
     });
 
-    return NextResponse.json({ clientSecret: paymentIntent.client_secret });
-  } catch (error: any) {
+    return NextResponse.json({
+      clientSecret: paymentIntent.client_secret,
+      sanityOrderDocId: sanityOrder._id,
+    });
+  } catch (error: unknown) {
     console.error('[stripe/create-payment-intent] Error:', error);
     return NextResponse.json(
-      { error: error.message || 'Failed to create payment intent' },
+      { error: (error as Error).message || 'Failed to create payment intent' },
       { status: 500 }
     );
   }

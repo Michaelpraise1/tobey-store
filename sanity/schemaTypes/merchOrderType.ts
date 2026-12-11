@@ -194,6 +194,27 @@ export const merchOrderType = defineType({
       group: 'payment',
       initialValue: 'usd',
     }),
+    defineField({
+      name: 'stripePaymentIntentId',
+      title: 'Stripe PaymentIntent ID',
+      type: 'string',
+      group: 'payment',
+      readOnly: true,
+    }),
+    defineField({
+      name: 'stripeEventId',
+      title: 'Processed Stripe Event ID',
+      type: 'string',
+      group: 'payment',
+      readOnly: true,
+    }),
+    defineField({
+      name: 'paidAt',
+      title: 'Paid At',
+      type: 'datetime',
+      group: 'payment',
+      readOnly: true,
+    }),
 
     // ─── Fulfillment ──────────────────────────────────────────────────────────
     defineField({

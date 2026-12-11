@@ -7,7 +7,7 @@
  * Supported events:
  *  - order:shipment:created          → status: "shipped", saves tracking info
  *  - order:shipment:delivered        → status: "delivered"
- *  - print_provider:order:sent-to-production → status: "in_production"
+ *  - order:sent-to-production → status: "in_production"
  *
  * Verification:
  *  Printify sends an X-Pfy-Signature header. We validate it against
@@ -23,6 +23,7 @@
 
 import { NextResponse } from 'next/server';
 import { backendClient } from '@/sanity/lib/backendClient';
+import { timingSafeEqual } from 'node:crypto';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -52,16 +53,14 @@ interface PrintifyWebhookPayload {
  * Printify signs webhooks with HMAC-SHA256 using your webhook secret.
  * The signature is in the X-Pfy-Signature header.
  *
- * NOTE: As of the current Printify API docs, they use a simple secret
- * token approach. If Printify updates their signing method, update here.
- * For now we verify against the raw secret string.
+ * NOTE: Printify signs the raw request body with HMAC-SHA256.
+ * The header format is `sha256=<hex digest>`.
  */
 async function verifySignature(request: Request, body: string): Promise<boolean> {
   const secret = process.env.PRINTIFY_WEBHOOK_SECRET;
   if (!secret) {
-    // If no secret is set, skip verification (dev mode only)
-    console.warn('[Printify Webhook] PRINTIFY_WEBHOOK_SECRET not set — skipping signature check.');
-    return true;
+    console.error('[Printify Webhook] PRINTIFY_WEBHOOK_SECRET is not configured.');
+    return false;
   }
 
   const signature = request.headers.get('x-pfy-signature');
@@ -84,16 +83,13 @@ async function verifySignature(request: Request, body: string): Promise<boolean>
   );
 
   const signatureBuffer = await crypto.subtle.sign('HMAC', cryptoKey, messageData);
-  const expectedSignature = Buffer.from(signatureBuffer).toString('hex');
+  const expectedSignature = `sha256=${Buffer.from(signatureBuffer).toString('hex')}`;
 
-  // Constant-time comparison to prevent timing attacks
-  if (signature.length !== expectedSignature.length) return false;
+  const provided = Buffer.from(signature);
+  const expected = Buffer.from(expectedSignature);
+  if (provided.length !== expected.length) return false;
 
-  let mismatch = 0;
-  for (let i = 0; i < signature.length; i++) {
-    mismatch |= signature.charCodeAt(i) ^ expectedSignature.charCodeAt(i);
-  }
-  return mismatch === 0;
+  return timingSafeEqual(provided, expected);
 }
 
 // ─── Sanity query to find order by Printify ID ────────────────────────────────
@@ -187,7 +183,7 @@ export async function POST(request: Request) {
         break;
       }
 
-      case 'print_provider:order:sent-to-production': {
+      case 'order:sent-to-production': {
         await backendClient.patch(sanityOrder._id).set({
           fulfillmentStatus: 'in_production',
         }).commit();
@@ -209,3 +205,5 @@ export async function POST(request: Request) {
   // Always return 200 to Printify
   return NextResponse.json({ received: true });
 }
+
+export const runtime = 'nodejs';
