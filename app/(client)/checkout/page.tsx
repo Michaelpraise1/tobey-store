@@ -104,7 +104,7 @@ function CheckoutForm({ formData, handleInputChange, validateFormData, onSuccess
       const intentData = await intentRes.json();
       if (!intentRes.ok) throw new Error(intentData.error || 'Failed to initialize payment.');
 
-      const { clientSecret } = intentData as { clientSecret: string };
+      const { clientSecret, sanityOrderDocId } = intentData as { clientSecret: string; sanityOrderDocId: string };
 
       // 2. Confirm card payment with Stripe (real charge happens here)
       const { error: stripeError, paymentIntent } = await stripe.confirmCardPayment(clientSecret, {
@@ -145,6 +145,7 @@ function CheckoutForm({ formData, handleInputChange, validateFormData, onSuccess
           customer: formData,
           paymentMethod: 'card',
           stripePaymentIntentId: paymentIntent.id,
+          sanityOrderDocId,
           userId: user?.id,
         }),
       });

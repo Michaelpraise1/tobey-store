@@ -7,18 +7,21 @@ import { urlFor } from '@/sanity/lib/image';
 // GROQ Queries
 const DASHBOARD_QUERY = `
   {
-    "orders": *[_type == "order"] | order(orderDate desc)[0...10] {
+    "orders": *[_type == "order" || _type == "merchOrder"] | order(_createdAt desc)[0...10] {
       _id,
-      orderNumber,
+      "orderNumber": coalesce(orderNumber, _id),
       customerName,
       customerEmail,
-      amount,
+      "amount": coalesce(amount, totalAmount),
       status,
       "date": _createdAt,
-      products
+      "fulfillmentStatus": coalesce(fulfillmentStatus, "pending_fulfillment")
     },
-    "totalRevenue": math::sum(*[_type == "order" && status != 'cancelled'].amount),
-    "totalOrders": count(*[_type == "order"]),
+    "paidOrders": *[(_type == "order" || _type == "merchOrder") && status in ["processing", "paid", "sent_to_fulfillment", "in_production", "shipped", "delivered"]] {
+      "amount": coalesce(amount, totalAmount)
+    },
+    "pendingPayments": count(*[(_type == "order" || _type == "merchOrder") && status == "pending"]),
+    "totalOrders": count(*[_type == "order" || _type == "merchOrder"]),
     "productCount": count(*[_type == "product"]),
     "recentProducts": *[_type == "product"] | order(_createdAt desc)[0...5] {
       _id,
@@ -34,13 +37,14 @@ export const revalidate = 0; // Disable static rendering to ensure fresh metrics
 
 export default async function AdminDashboardPage() {
   const data = await client.fetch(DASHBOARD_QUERY);
-  const { orders = [], totalRevenue = 0, totalOrders = 0, productCount = 0, recentProducts = [] } = data;
+  const { orders = [], paidOrders = [], pendingPayments = 0, totalOrders = 0, productCount = 0, recentProducts = [] } = data;
+  const totalRevenue = paidOrders.reduce((sum: number, order: { amount?: number }) => sum + (order.amount || 0), 0);
 
   return (
     <div className="space-y-8 animate-in fade-in slide-in-from-bottom-4 duration-500">
       <header className="mb-8">
         <h1 className="text-3xl font-bold text-gray-900 tracking-tight">Dashboard Overview</h1>
-        <p className="text-gray-500 mt-1">Here's a look at your store's performance today.</p>
+        <p className="text-gray-500 mt-1">Here&apos;s a look at your store&apos;s performance today.</p>
       </header>
 
       {/* Metric Cards */}
@@ -88,7 +92,7 @@ export default async function AdminDashboardPage() {
           <div className="flex justify-between items-start mb-4">
             <div>
               <p className="text-gray-500 text-sm font-medium">Pending Payments</p>
-              <h3 className="text-3xl font-bold text-gray-900 mt-1">$0.00</h3>
+              <h3 className="text-3xl font-bold text-gray-900 mt-1">{pendingPayments}</h3>
             </div>
             <div className="p-3 bg-yellow-50 text-yellow-600 rounded-lg">
               <CreditCard size={24} />

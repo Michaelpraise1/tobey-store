@@ -32,10 +32,24 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'Cart is empty' }, { status: 400 });
     }
 
-    const totalAmount = items.reduce(
-      (acc, item) => acc + (item.product.price || 0) * item.quantity,
-      0
+    const ids = [...new Set(items.map((item) => item.product._id))];
+    const products = await backendClient.fetch<Array<{ _id: string; price?: number }>>(
+      '*[_id in $ids]{ _id, price }',
+      { ids }
     );
+    const productPrices = new Map(products.map((product) => [product._id, product.price || 0]));
+
+    if (products.length !== ids.length) {
+      return NextResponse.json({ error: 'One or more cart products are unavailable.' }, { status: 400 });
+    }
+
+    if (items.some((item) => !Number.isInteger(item.quantity) || item.quantity < 1)) {
+      return NextResponse.json({ error: 'Invalid cart quantity.' }, { status: 400 });
+    }
+
+    const totalAmount = items.reduce((acc, item) => {
+      return acc + (productPrices.get(item.product._id) || 0) * item.quantity;
+    }, 0);
 
     // Stripe amounts are in cents
     const amountInCents = Math.round(totalAmount * 100);
@@ -66,6 +80,7 @@ export async function POST(request: Request) {
           _ref: item.product._id,
         },
         quantity: item.quantity,
+        price: productPrices.get(item.product._id) || 0,
       })),
     });
 

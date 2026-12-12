@@ -23,6 +23,7 @@ import {
   type PrintifyAddress,
   type PrintifyLineItem,
 } from '@/lib/printify';
+import Stripe from 'stripe';
 
 const resend = new Resend(process.env.RESEND_API_KEY);
 
@@ -95,13 +96,14 @@ function resolvePrintifyVariantId(item: CartItemPayload): number | undefined {
 export async function POST(request: Request) {
   try {
     const body = await request.json();
-    const { items, customer, userId, paymentMethod, paypalOrderId, stripePaymentIntentId } = body as {
+    const { items, customer, userId, paymentMethod, paypalOrderId, stripePaymentIntentId, sanityOrderDocId: pendingSanityOrderDocId } = body as {
       items: CartItemPayload[];
       customer: CustomerPayload;
       paymentMethod?: string;
       paypalOrderId?: string;
       stripePaymentIntentId?: string;
       userId?: string;
+      sanityOrderDocId?: string;
     };
 
     // ── 1. Validate ────────────────────────────────────────────────────────────
@@ -119,50 +121,136 @@ export async function POST(request: Request) {
       );
     }
 
-    const orderId = generateOrderId();
-    const totalAmount = items.reduce(
-      (acc, item) => acc + (item.product.price || 0) * item.quantity,
-      0
-    );
+    let serverTotalAmount = 0;
+
+    if (paymentMethod === 'card') {
+      if (!stripePaymentIntentId) {
+        return NextResponse.json({ error: 'Stripe PaymentIntent is required.' }, { status: 400 });
+      }
+
+      const secretKey = process.env.STRIPE_SECRET_KEY;
+      if (!secretKey || (!secretKey.startsWith('sk_') && !secretKey.startsWith('rk_'))) {
+        return NextResponse.json({ error: 'Stripe server key is not configured.' }, { status: 500 });
+      }
+
+      const stripe = new Stripe(secretKey, { apiVersion: '2026-04-22.dahlia' });
+      const paymentIntent = await stripe.paymentIntents.retrieve(stripePaymentIntentId);
+      if (paymentIntent.status !== 'succeeded') {
+        return NextResponse.json({ error: 'Payment has not succeeded.' }, { status: 400 });
+      }
+
+      const ids = [...new Set(items.map((item) => item.product._id))];
+      const products = await backendClient.fetch<Array<{ _id: string; price?: number }>>(
+        '*[_id in $ids]{ _id, price }',
+        { ids }
+      );
+      const productPrices = new Map(products.map((product) => [product._id, product.price || 0]));
+
+      if (products.length !== ids.length) {
+        return NextResponse.json({ error: 'One or more cart products are unavailable.' }, { status: 400 });
+      }
+
+      const serverTotalInCents = Math.round(items.reduce((sum, item) => {
+        if (!Number.isInteger(item.quantity) || item.quantity < 1) return sum;
+        return sum + (productPrices.get(item.product._id) || 0) * item.quantity * 100;
+      }, 0));
+
+      if (paymentIntent.amount !== serverTotalInCents) {
+        return NextResponse.json({ error: 'Payment amount does not match the cart total.' }, { status: 400 });
+      }
+
+      serverTotalAmount = serverTotalInCents / 100;
+    }
+
+    let orderId = generateOrderId();
+    const totalAmount = paymentMethod === 'card'
+      ? serverTotalAmount
+      : items.reduce((sum, item) => sum + (item.product.price || 0) * item.quantity, 0);
 
     // ── 2. Save order to Sanity (status: pending) ──────────────────────────────
-    let sanityOrderDocId: string | null = null;
+    let sanityOrderDocId: string | null = pendingSanityOrderDocId || null;
 
     if (!process.env.SANITY_API_TOKEN) {
       console.warn('[Sanity] SANITY_API_TOKEN is not set — order will not be persisted.');
     } else {
       try {
-        const doc = await backendClient.create({
-          _type: 'order',
-          orderNumber: orderId,
-          customerName: `${customer.firstName} ${customer.lastName}`,
-          customerEmail: customer.email,
-          clerkUserId: userId || 'guest',
-          paymentMethod: paymentMethod || 'card',
-          paypalOrderId: paypalOrderId || undefined,
-          stripePaymentIntentId: stripePaymentIntentId || undefined,
-          amount: totalAmount,
-          currency: 'USD',
-          status: 'processing',
-          fulfillmentStatus: 'pending_fulfillment',
-          address: {
-            name: `${customer.firstName} ${customer.lastName}`,
-            address: `${customer.address}${customer.city ? `, ${customer.city}` : ''}`,
-            state: customer.state,
-            zip: customer.zipCode,
-          },
-          products: items.map((item, index) => ({
-            _key: `item_${index}`,
-            product: { _type: 'reference', _ref: item.product._id },
-            quantity: item.quantity,
-            price: item.product.price || 0,
-          })),
-        });
-        sanityOrderDocId = doc._id;
-        console.log(`[Sanity] Order ${orderId} saved (doc: ${doc._id})`);
+        const ids = [...new Set(items.map((item) => item.product._id))];
+        const products = await backendClient.fetch<Array<{ _id: string; price?: number }>>(
+          '*[_id in $ids]{ _id, price }',
+          { ids }
+        );
+        const productPrices = new Map(products.map((product) => [product._id, product.price || 0]));
+
+        const productsPayload = items.map((item, index) => ({
+          _key: `item_${index}`,
+          product: { _type: 'reference', _ref: item.product._id },
+          quantity: item.quantity,
+          price: productPrices.get(item.product._id) || 0,
+        }));
+
+        if (pendingSanityOrderDocId) {
+          const existing = await backendClient.fetch<{ _id: string; orderNumber?: string } | null>(
+            '*[_id == $id][0]{ _id, orderNumber }',
+            { id: pendingSanityOrderDocId }
+          );
+
+          if (existing) {
+            sanityOrderDocId = existing._id;
+            if (existing.orderNumber) {
+              orderId = existing.orderNumber;
+            }
+
+            await backendClient.patch(existing._id).set({
+              customerName: `${customer.firstName} ${customer.lastName}`,
+              customerEmail: customer.email,
+              clerkUserId: userId || 'guest',
+              paymentMethod: paymentMethod || 'card',
+              paypalOrderId: paypalOrderId || undefined,
+              stripePaymentIntentId: stripePaymentIntentId || undefined,
+              amount: totalAmount,
+              currency: 'USD',
+              status: 'processing',
+              fulfillmentStatus: 'pending_fulfillment',
+              address: {
+                name: `${customer.firstName} ${customer.lastName}`,
+                address: `${customer.address}${customer.city ? `, ${customer.city}` : ''}`,
+                state: customer.state,
+                zip: customer.zipCode,
+              },
+              products: productsPayload,
+            }).commit();
+
+            console.log(`[Sanity] Pending order ${existing._id} updated successfully.`);
+          }
+        }
+
+        if (!sanityOrderDocId) {
+          const doc = await backendClient.create({
+            _type: 'order',
+            orderNumber: orderId,
+            customerName: `${customer.firstName} ${customer.lastName}`,
+            customerEmail: customer.email,
+            clerkUserId: userId || 'guest',
+            paymentMethod: paymentMethod || 'card',
+            paypalOrderId: paypalOrderId || undefined,
+            stripePaymentIntentId: stripePaymentIntentId || undefined,
+            amount: totalAmount,
+            currency: 'USD',
+            status: 'processing',
+            fulfillmentStatus: 'pending_fulfillment',
+            address: {
+              name: `${customer.firstName} ${customer.lastName}`,
+              address: `${customer.address}${customer.city ? `, ${customer.city}` : ''}`,
+              state: customer.state,
+              zip: customer.zipCode,
+            },
+            products: productsPayload,
+          });
+          sanityOrderDocId = doc._id;
+          console.log(`[Sanity] Order ${orderId} saved (doc: ${doc._id})`);
+        }
       } catch (sanityErr) {
-        // Log but don't abort — fulfillment is more important than DB write
-        console.error('[Sanity] Failed to save order:', sanityErr);
+        console.error('[Sanity] Failed to save or update order:', sanityErr);
       }
     }
 
@@ -260,7 +348,7 @@ export async function POST(request: Request) {
                 fulfillmentStatus: 'failed',
                 status: 'pending',
               }).commit();
-            } catch (_) { /* best-effort */ }
+            } catch { /* best-effort */ }
           }
 
           // Send admin alert
@@ -274,7 +362,7 @@ export async function POST(request: Request) {
                        <p><strong>Error:</strong> ${errMsg}</p>
                        <p>Please review and manually re-submit from the Sanity dashboard.</p>`,
               });
-            } catch (_) { /* email failure is non-critical */ }
+            } catch { /* email failure is non-critical */ }
           }
 
           // Don't expose Printify in error — customer still gets their order ID
@@ -293,18 +381,43 @@ export async function POST(request: Request) {
 
     if (process.env.RESEND_API_KEY) {
       try {
-        await resend.emails.send({
-          from: 'Original Tobey Studio <onboarding@resend.dev>',
-          to: customer.email,
-          subject: `Your Order Confirmation #${orderId}`,
-          react: ReceiptEmail({
-            orderId,
-            customerName: customer.firstName,
-            totalAmount,
-            items: emailLineItems,
-          }),
-        });
-        console.log(`[Email] Confirmation sent to ${customer.email}`);
+        let confirmationAlreadySent = false;
+        if (sanityOrderDocId) {
+          const existingOrder = await backendClient.fetch<{ confirmationEmailSentAt?: string } | null>(
+            '*[_id == $id][0]{ confirmationEmailSentAt }',
+            { id: sanityOrderDocId }
+          );
+          confirmationAlreadySent = Boolean(existingOrder?.confirmationEmailSentAt);
+        }
+
+        if (confirmationAlreadySent) {
+          console.log(`[Email] Confirmation already sent for order ${orderId}; skipping duplicate.`);
+        } else {
+          await resend.emails.send({
+            from: 'Original Tobey Studio <onboarding@resend.dev>',
+            to: customer.email,
+            subject: `Your Order Confirmation #${orderId}`,
+            react: ReceiptEmail({
+              orderId,
+              customerName: customer.firstName,
+              totalAmount,
+              items: emailLineItems,
+            }),
+          });
+          console.log(`[Email] Confirmation sent to ${customer.email}`);
+
+          // Update Sanity to record confirmation email sent
+          if (sanityOrderDocId) {
+            try {
+              await backendClient.patch(sanityOrderDocId).set({
+                confirmationEmailSentAt: new Date().toISOString(),
+              }).commit();
+              console.log(`[Sanity] Order ${orderId} marked as email confirmed.`);
+            } catch (patchErr) {
+              console.error('[Sanity] Failed to patch confirmation email status:', patchErr);
+            }
+          }
+        }
       } catch (emailErr) {
         console.error('[Email] Failed to send confirmation:', emailErr);
         // Non-critical — order is still created

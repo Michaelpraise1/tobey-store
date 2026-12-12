@@ -184,6 +184,12 @@ export const orderType = defineType({
       type: 'datetime',
       readOnly: true,
     }),
+    defineField({
+      name: 'confirmationEmailSentAt',
+      title: 'Confirmation Email Sent At',
+      type: 'datetime',
+      readOnly: true,
+    }),
   ],
   preview: {
     select: {
